@@ -121,6 +121,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -246,20 +247,35 @@ internal object ComposeUi {
     @JvmStatic
     fun settings(a: MainActivity): View = host(a, "compose_settings") { SettingsScreen(a) }
 
+    private fun baseFontFamily(a: MainActivity): FontFamily =
+        when (a.getPreferences(0).getInt("baseFont", 0).coerceIn(0, 2)) {
+            1 -> FontFamily.Serif
+            2 -> FontFamily.Monospace
+            else -> FontFamily.SansSerif
+        }
+
     private fun host(a: MainActivity, viewTag: String, content: @Composable () -> Unit): ComposeView =
         ComposeView(a).apply {
             tag = viewTag
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 val extRev = externalRevision.intValue
-                val baseStyle = LocalTextStyle.current.copy(
-                    fontFamily = FontFamily.SansSerif,
-                    platformStyle = PlatformTextStyle(includeFontPadding = true)
+                val systemDensity = LocalDensity.current
+                val fontScale = a.getPreferences(0).getInt("textScale", 100).coerceIn(90, 120) / 100f
+                val appDensity = Density(
+                    density = systemDensity.density,
+                    fontScale = systemDensity.fontScale * fontScale
                 )
-                MaterialTheme(colorScheme = bagsuColorScheme(a)) {
-                    CompositionLocalProvider(LocalExternalRevision provides extRev) {
-                        ProvideTextStyle(baseStyle) {
-                            content()
+                val baseStyle = LocalTextStyle.current.copy(
+                    fontFamily = baseFontFamily(a),
+                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                )
+                CompositionLocalProvider(LocalDensity provides appDensity) {
+                    MaterialTheme(colorScheme = bagsuColorScheme(a)) {
+                        CompositionLocalProvider(LocalExternalRevision provides extRev) {
+                            ProvideTextStyle(baseStyle) {
+                                content()
+                            }
                         }
                     }
                 }
@@ -665,42 +681,50 @@ private fun ScheduleScreen(a: MainActivity) {
                 )
         ) {
             // groupRow
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 32.dp)
+                    .defaultMinSize(minHeight = 40.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "ОГБ-21-3",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(a.accent),
-                    modifier = Modifier.align(Alignment.Center)
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = "УЧЕБНАЯ ГРУППА",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                        color = Color(a.muted)
+                    )
+                    Text(
+                        text = "ОГБ-21-3",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(a.accent)
+                    )
+                }
                 if (a.busy) {
                     Row(
                         modifier = Modifier
-                            .align(Alignment.CenterEnd)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(a.tone(a.card, a.accent, 0.14f)))
-                            .padding(start = 8.dp, top = 4.dp, end = 9.dp, bottom = 4.dp),
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SyncSpinnerArc(
-                            accent = a.accent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(5.dp))
+                        SyncSpinnerArc(accent = a.accent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(7.dp))
                         Text(
                             text = "Обновление",
-                            fontSize = with(density) { 11.dp.toSp() },
-                            color = Color(a.ink),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                             maxLines = 1
                         )
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
+
+            // head row            Spacer(Modifier.height(12.dp))
 
             // head row
             Row(
@@ -709,9 +733,9 @@ private fun ScheduleScreen(a: MainActivity) {
             ) {
                 Text(
                     text = "Расписание",
-                    fontSize = 30.sp,
-                    fontWeight = fontWeightForSize(a, 30),
-                    color = Color(a.ink),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = fontWeightForSize(a, 26),
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 Box(
@@ -848,6 +872,16 @@ private fun ScheduleScreen(a: MainActivity) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+private fun lessonCountLabel(count: Int): String {
+    val lastTwo = count % 100
+    return when {
+        lastTwo in 11..14 -> "$count пар"
+        count % 10 == 1 -> "$count пара"
+        count % 10 in 2..4 -> "$count пары"
+        else -> "$count пар"
+    }
+}
+
 @Composable
 private fun SchedulePage(
     a: MainActivity,
@@ -949,44 +983,63 @@ private fun SchedulePage(
                     Spacer(Modifier.height(12.dp))
 
                     val shortDays = remember { listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб") }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(20.dp),
+                        border = cardBorder(a),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        days.forEachIndexed { idx, d ->
-                            val sel = d == pickedDay
-                            val bgCol = if (sel) Color(a.accent) else Color(a.card)
-                            val fgCol = if (sel) Color(a.contrast(a.accent)) else Color(a.ink)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(bgCol)
-                                    .let { m ->
-                                        val b = if (!sel) cardBorder(a) else null
-                                        if (b != null) m.border(b, RoundedCornerShape(14.dp)) else m
-                                    }
-                                    .javaRippleClick(a = a, cornerRadiusDp = 14, selected = sel) {
-                                        pickedDay = d
-                                        onSelectDay(d)
-                                        val targetY = (dayOffsets.getOrNull(idx) ?: 0) - with(density) { 4.dp.roundToPx() }
-                                        scope.launch {
-                                            scrollState.animateScrollTo(targetY.coerceAtLeast(0))
+                        Row(
+                            modifier = Modifier.padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            days.forEachIndexed { idx, d ->
+                                val selectedDay = d == pickedDay
+                                val foreground = if (selectedDay) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(if (selectedDay) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                        .javaRippleClick(a = a, cornerRadiusDp = 16, selected = selectedDay) {
+                                            pickedDay = d
+                                            onSelectDay(d)
+                                            val targetY = (dayOffsets.getOrNull(idx) ?: 0) - with(density) { 4.dp.roundToPx() }
+                                            scope.launch {
+                                                scrollState.animateScrollTo(targetY.coerceAtLeast(0))
+                                            }
                                         }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = shortDays[idx],
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = foreground
+                                        )
+                                        Text(
+                                            text = d.dayOfMonth.toString(),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = if (selectedDay) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = foreground
+                                        )
                                     }
-                                    .padding(vertical = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${shortDays[idx]}\n${d.dayOfMonth}",
-                                    fontSize = 15.sp,
-                                    color = fgCol,
-                                    textAlign = TextAlign.Center
-                                )
+                                }
                             }
                         }
                     }
                     Spacer(Modifier.height(12.dp))
+                }
+
+                days.forEachIndexed                    Spacer(Modifier.height(12.dp))
                 }
 
                 days.forEachIndexed { i, d ->
@@ -999,20 +1052,50 @@ private fun SchedulePage(
                                 }
                             }
                     ) {
-                        Text(
-                            text = Data.date(d),
-                            fontSize = 22.sp,
-                            fontWeight = fontWeightForSize(a, 22),
-                            color = Color(a.ink)
-                        )
-                        Spacer(Modifier.height(12.dp))
                         val arr = rowsList[i]
-                        if (arr == null || arr.length() == 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = if (arr == null) "Нет подтверждённых данных" else "Нет занятий",
-                                fontSize = 16.sp,
-                                color = Color(a.muted)
+                                text = Data.date(d),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = fontWeightForSize(a, 22),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
                             )
+                            if (arr != null && arr.length() > 0) {
+                                Text(
+                                    text = lessonCountLabel(arr.length()),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        if (arr == null || arr.length() == 0) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(20.dp),
+                                border = cardBorder(a),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = if (arr == null) "Расписание пока не загружено" else "Сегодня занятий нет",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (arr == null) "Потяните вниз, чтобы обновить данные." else "Можно спокойно планировать свободное время.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(12.dp))
                         } else {
                             for (j in 0 until arr.length()) {
@@ -1094,46 +1177,114 @@ private fun LessonCard(a: MainActivity, o: JSONObject) {
     }
 
     val time = if (pair in 1..Data.TIMES.size) Data.TIMES[pair - 1] else ""
-    val headerText = "$pair пара  •  $time" + if (lessonType.isEmpty()) "" else "  $lessonType"
     val teacher = Data.teacherLabel(o.optString("teacher"))
     val room = o.optString("room")
+    val accentSoft = Color(a.tone(a.card, headColor, if (a.contrast(a.card) == -1) 0.24f else 0.12f))
+    val innerPadding = maxOf(14.dp, pad)
 
     Surface(
         color = bgColor,
         shape = RoundedCornerShape(radius.dp),
         border = border,
+        tonalElevation = if (highlighted) 0.dp else 1.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = pad, top = pad, end = pad, bottom = pad + 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = innerPadding, vertical = innerPadding),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.Top
         ) {
-            Text(
-                text = headerText,
-                fontSize = 13.sp,
-                color = txtColor(a, headColor)
-            )
-            Text(
-                text = title,
-                fontSize = 19.sp,
-                fontWeight = fontWeightForSize(a, 19),
-                color = Color(a.ink)
-            )
-            if (teacher.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .width(54.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(accentSoft)
+                    .padding(vertical = 9.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
                 Text(
-                    text = teacher,
-                    fontSize = 14.sp,
-                    color = Color(a.muted)
+                    text = pair.toString(),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = txtColor(a, headColor)
+                )
+                Text(
+                    text = "ПАРА",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = txtColor(a, headColor),
+                    letterSpacing = 0.6.sp
                 )
             }
-            if (room.isNotEmpty()) {
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = time,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    if (lessonType.isNotEmpty()) {
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = lessonType,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = txtColor(a, headColor),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .widthIn(max = 144.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(accentSoft)
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = "Аудитория $room",
-                    fontSize = 14.sp,
-                    color = Color(a.secondaryAccent)
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = fontWeightForSize(a, 19),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    lineHeight = 24.sp
                 )
+                if (teacher.isNotEmpty() || room.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (teacher.isNotEmpty()) {
+                            Text(
+                                text = teacher,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (room.isNotEmpty()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "Ауд. $room",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -2377,7 +2528,7 @@ private fun LessonControlsSection(
     }
 
     Text(
-        text = "Начертание текста",
+        text = "Начертание",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
         color = Color(a.ink)
@@ -2418,6 +2569,68 @@ private fun LessonControlsSection(
                     maxLines = 1
                 )
             }
+        }
+    }
+
+    Spacer(Modifier.height(18.dp))
+    Text(
+        text = "Базовый шрифт",
+        fontSize = 18.sp,
+        fontWeight = fontWeightForSize(a, 18),
+        color = MaterialTheme.colorScheme.onSurface
+    )
+    Text(
+        text = "Шрифт применяется ко всему интерфейсу. Размер можно менять отдельно.",
+        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    MaterialSegmentedChoices(
+        options = listOf("Системный", "Засечки", "Моно"),
+        selectedIndex = p.getInt("baseFont", 0).coerceIn(0, 2),
+        onSelect = { family ->
+            p.edit().putInt("baseFont", family).apply()
+            onChanged()
+        }
+    )
+
+    var textScale by remember { mutableIntStateOf(p.getInt("textScale", 100).coerceIn(90, 120)) }
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp),
+        border = cardBorder(a),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Размер текста",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "$textScale%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Slider(
+                value = textScale.toFloat(),
+                onValueChange = { value -> textScale = ((value / 5f).roundToInt() * 5).coerceIn(90, 120) },
+                onValueChangeFinished = {
+                    p.edit().putInt("textScale", textScale).apply()
+                    onChanged()
+                },
+                valueRange = 90f..120f,
+                steps = 5,
+                modifier = Modifier.semantics { contentDescription = "Размер текста" }
+            )
+            Text(
+                text = "Пример: расписание на сегодня",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
